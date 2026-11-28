@@ -1,3 +1,574 @@
-<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Learning Quest</title><style>*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#243348;font:16px/1.7 system-ui,sans-serif}header{background:white;border-bottom:1px solid #ddd;padding:16px 5%;font-weight:800;color:#16775d}main{max-width:900px;margin:auto;padding:24px}section{background:white;border:1px solid #e0e5eb;border-radius:16px;padding:24px;margin-bottom:18px}h1,h2,h3{line-height:1.4}button,a.btn{display:inline-block;background:#16775d;color:white;border:0;border-radius:9px;padding:10px 16px;font:inherit;cursor:pointer;text-decoration:none;margin:4px}button.secondary{background:#e8eef3;color:#243348}input,textarea,select{width:100%;padding:12px;border:1px solid #bac6d0;border-radius:8px;font:inherit;margin:6px 0}textarea{min-height:110px}progress{width:100%;accent-color:#16775d}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f5f7;padding:16px;border-radius:8px}small{color:#607080}.step{display:flex;align-items:center;gap:12px;border-bottom:1px solid #eee;padding:10px 0}.step button{text-align:left;flex:1}button:disabled{opacity:.45;cursor:default}#status{color:#16775d}label{font-weight:600}</style><header>Learning Quest <small> / 自分のペースで学ぶ</small></header><main><section><h1>何を学びたい？</h1><label for="topic">学習テーマ</label><input id="topic" placeholder="例：Python、世界史、簿記、英会話"><label for="goal">到達目標</label><input id="goal" placeholder="例：自力でWebアプリを作れるようになる"><label for="level">現在のレベル</label><select id="level"><option>完全初心者</option><option>基礎を知っている</option><option>中級者</option><option>上級者</option></select><button id="generate">コース生成用の指示を作る</button><p><small>ChatGPTに指示を送信し、返されたJSONを取り込みます。APIは使用しません。</small></p></section><section id="transfer" hidden><h2 id="transferTitle">ChatGPT連携</h2><textarea id="prompt" readonly></textarea><button id="copy">指示をコピー</button><a class="btn" href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPTを開く</a><label for="response">ChatGPTの回答を貼り付け</label><textarea id="response" placeholder="JSONをここに貼り付け"></textarea><button id="import">取り込む</button><p id="status" role="status"></p></section><section id="courses"><h2>マイコース</h2><div id="courseList"></div></section><section id="road" hidden><h2 id="courseTitle"></h2><progress id="progress" max="1" value="0"></progress><p id="count"></p><div id="steps"></div></section><section id="lesson" hidden><h2 id="lessonTitle"></h2><div id="material"></div><button id="loadLesson">教材を生成・再生成</button><label for="answer">課題への回答・実践記録</label><textarea id="answer"></textarea><button id="grade">AIに理解度評価を依頼</button><div id="feedback"></div><button id="complete">理解できたので完了</button><h3>わからないことを質問</h3><textarea id="question" placeholder="どこがわからない？"></textarea><button id="ask">質問をChatGPTに送る準備</button><div id="reply"></div></section></main><script>
-const $=id=>document.getElementById(id);let db=[];try{db=JSON.parse(localStorage.getItem('lq-v1')||'[]');if(!Array.isArray(db))db=[]}catch{}let ci=-1,si=-1,mode='course';const save=()=>localStorage.setItem('lq-v1',JSON.stringify(db));const c=()=>db[ci],s=()=>c().steps[si];function showPrompt(m,p){mode=m;$('transfer').hidden=false;$('prompt').value=p;$('response').value='';$('status').textContent='';$('transfer').scrollIntoView({behavior:'smooth'})}function render(){let list=$('courseList');list.replaceChildren();db.forEach((v,i)=>{let b=document.createElement('button');b.className='secondary';b.textContent=v.title;b.onclick=()=>{ci=i;si=-1;render()};list.append(b)});$('road').hidden=ci<0;$('lesson').hidden=si<0;if(ci<0)return;$('courseTitle').textContent=c().title;let n=c().steps.filter(x=>x.done).length;$('progress').value=n/c().steps.length;$('count').textContent=`${n} / ${c().steps.length} 完了`;let steps=$('steps');steps.replaceChildren();c().steps.forEach((v,i)=>{let d=document.createElement('div');d.className='step';let b=document.createElement('button');b.className='secondary';b.textContent=`${v.done?'✓':i+1}　${v.title} — ${v.objective}`;b.disabled=i>0&&!c().steps[i-1].done;b.onclick=()=>{si=i;render();$('lesson').scrollIntoView()};d.append(b);steps.append(d)});if(si<0)return;$('lessonTitle').textContent=s().title;$('answer').value=s().answer||'';$('feedback').textContent=s().feedback||'';$('reply').textContent=s().reply||'';let m=$('material');m.replaceChildren();if(s().lesson){for(let [k,t] of Object.entries({explanation:'解説',example:'具体例',practice:'練習',project:'実践課題',check:'到達基準'})){let h=document.createElement('h3');h.textContent=t;let p=document.createElement('pre');p.textContent=s().lesson[k];m.append(h,p)}}else m.textContent='教材を生成して学習を開始してください。';$('complete').disabled=!s().lesson;}
-$('generate').onclick=()=>{let topic=$('topic').value.trim();if(!topic)return alert('テーマを入力してください');showPrompt('course',`あなたは教育設計の専門家です。テーマ: ${topic}\n目標: ${$('goal').value}\n現在: ${$('level').value}\n前提知識から応用・最終制作まで、目標に必要な30〜150程度の細かなステップを順序立てて設計してください。必要に応じて数を調整し、復習と実践も含める。日本語でJSONのみ返す。形式: {"title":"コース名","steps":[{"title":"ステップ名","objective":"具体的な到達目標"}]}`)};function context(){return `コース: ${c().title}\n現在のステップ: ${s().title}\n目標: ${s().objective}\n既習: ${c().steps.slice(0,si).map(x=>x.title).join('、')}`}$('loadLesson').onclick=()=>showPrompt('lesson',context()+'\n初学者にもわかるよう用語から解説し、具体例、段階的練習、実践課題、到達基準を作る。外部教材なしで学べる内容にする。JSONのみ: {"explanation":"...","example":"...","practice":"...","project":"...","check":"..."}');$('answer').oninput=()=>{s().answer=$('answer').value;save()};$('grade').onclick=()=>showPrompt('grade',context()+'\n教材: '+JSON.stringify(s().lesson)+'\n回答: '+$('answer').value+'\n正確性と実践力を評価し、誤りの解説と追加練習を提示。JSONのみ: {"feedback":"評価と改善案"}');$('ask').onclick=()=>showPrompt('ask',context()+'\n質問: '+$('question').value+'\n初心者にも理解できるよう具体例とヒントで回答。JSONのみ: {"reply":"回答"}');$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('prompt').value);$('status').textContent='コピーしました'}catch{$('prompt').select();$('status').textContent='選択した指示を手動でコピーしてください'}};$('import').onclick=()=>{try{let raw=$('response').value.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');let v=JSON.parse(raw);let str=x=>typeof x==='string'&&x.trim();if(mode==='course'){if(!str(v.title)||!Array.isArray(v.steps)||!v.steps.length||v.steps.length>500||!v.steps.every(x=>str(x.title)&&str(x.objective)))throw Error('コース形式が不正です');db.push({title:v.title,steps:v.steps.map(x=>({title:x.title,objective:x.objective,done:false}))});ci=db.length-1;si=-1}else if(mode==='lesson'){let keys=['explanation','example','practice','project','check'];if(!keys.every(k=>str(v[k])))throw Error('教材の項目が不足しています');s().lesson=Object.fromEntries(keys.map(k=>[k,v[k]]))}else{let k=mode==='grade'?'feedback':'reply';if(!str(v[k]))throw Error('回答形式が不正です');s()[k]=v[k]}save();render();$('status').textContent='取り込みました';$('response').value=''}catch(e){$('status').textContent='取り込めません: '+e.message}};$('complete').onclick=()=>{if(!s().lesson)return;s().done=true;save();render()};render();</script></html>
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Learning Quest</title>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: #f2f6f3; color: #203630; font: 16px/1.7 system-ui, sans-serif; }
+    header { background: #123e32; color: white; padding: 14px max(20px, calc((100% - 860px) / 2)); font-weight: 800; white-space: nowrap; }
+    main { max-width: 900px; margin: auto; padding: 22px 20px 48px; }
+    section { background: white; border: 1px solid #d9e6de; border-radius: 16px; padding: clamp(16px, 4vw, 28px); margin-bottom: 16px; }
+    h1, h2, h3 { line-height: 1.35; margin: 0 0 10px; }
+    h3 { margin-top: 20px; }
+    p { margin: 8px 0 14px; }
+    button, a.button { display: inline-block; background: #17674e; color: white; border: 1px solid transparent; border-radius: 9px; padding: 9px 14px; font: inherit; font-weight: 650; cursor: pointer; text-decoration: none; }
+    button.secondary, a.secondary { background: #e9f2ed; color: #124b3a; border-color: #d9e6de; }
+    button:disabled { background: #edf1ee; color: #52615a; cursor: default; }
+    :focus-visible { outline: 3px solid #ab5c14; outline-offset: 3px; }
+    label { display: block; font-weight: 650; margin-top: 12px; }
+    input, textarea, select { display: block; width: 100%; padding: 9px 12px; border: 1px solid #849c90; border-radius: 8px; font: inherit; margin: 4px 0 12px; color: inherit; background: white; }
+    textarea { min-height: 100px; resize: vertical; }
+    #answer { font-family: ui-monospace, monospace; min-height: 150px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+    .muted { color: #4d645a; }
+    .error { color: #9b271d; }
+    #steps { padding-inline-start: 1.7em; }
+    #steps li { padding-bottom: 8px; }
+    #steps button { text-align: left; width: 100%; }
+    #steps button[aria-current="step"] { border-color: #17674e; }
+    progress { width: 100%; height: 16px; accent-color: #17674e; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f5f2; padding: 12px; border-radius: 8px; line-height: 1.6; }
+    .preserve { white-space: pre-wrap; overflow-wrap: anywhere; }
+    details { margin-top: 16px; }
+    summary { cursor: pointer; font-weight: 650; }
+  </style>
+</head>
+<body>
+  <header>Learning Quest</header>
+  <main>
+    <noscript><p>学習機能を使うには JavaScript を有効にしてください。</p></noscript>
+    <p id="storageStatus" class="error" role="alert" hidden></p>
+    <section aria-labelledby="startTitle">
+      <h1 id="startTitle" tabindex="-1">何を学びたい？</h1>
+      <p>Python の入門教材を開くか、学びたいテーマで自分のコースを作れます。</p>
+      <button id="starter">Python 入門を始める</button>
+      <details id="custom">
+        <summary>自分のテーマでコースを作る</summary>
+        <form id="courseForm">
+          <label for="topic">学習テーマ</label>
+          <input id="topic" placeholder="例：JavaScript、世界史、英会話" required maxlength="150">
+          <label for="goal">到達目標（任意）</label>
+          <input id="goal" placeholder="例：自力で Web アプリを作る" maxlength="300">
+          <label for="level">現在のレベル</label>
+          <select id="level">
+            <option>完全初心者</option><option>基礎を知っている</option><option>中級者</option><option>上級者</option>
+          </select>
+          <button type="submit">コース生成用の指示を作る</button>
+          <p class="muted">ChatGPT に指示を貼り付け、生成された JSON をこのサイトに取り込みます。</p>
+          <p id="courseStatus" class="error" role="status"></p>
+        </form>
+      </details>
+    </section>
+    <section aria-labelledby="coursesTitle">
+      <h2 id="coursesTitle">マイコース</h2>
+      <p class="muted">進捗と回答は、このブラウザに保存されます。</p>
+      <div id="courseList" class="actions"></div>
+    </section>
+    <section id="road" aria-labelledby="courseTitle" hidden>
+      <h2 id="courseTitle" tabindex="-1"></h2>
+      <progress id="progress" max="1" value="0" aria-label="コースの進捗"></progress>
+      <p id="count"></p>
+      <ol id="steps"></ol>
+    </section>
+    <section id="lesson" aria-labelledby="lessonTitle" hidden>
+      <h2 id="lessonTitle" tabindex="-1"></h2>
+      <p id="objective"></p>
+      <div id="material"></div>
+      <p id="starterHelp" class="muted" hidden>まず出力を予想し、回答欄にコードを書いて解答例と比べてみましょう。Python を実行できる環境があれば、実際の出力も確かめられます。</p>
+      <button id="loadLesson" class="secondary">ChatGPT で教材を作る</button>
+      <label for="answer">課題への回答・実践記録</label>
+      <textarea id="answer" spellcheck="false"></textarea>
+      <div class="actions">
+        <button id="grade" class="secondary">ChatGPT に添削を頼む</button>
+        <button id="complete">このステップを完了する</button>
+        <button id="next" hidden>次のステップへ</button>
+      </div>
+      <p id="lessonStatus" role="status"></p>
+      <div id="feedback" class="preserve"></div>
+      <form id="questionForm">
+        <label for="question">わからないことを質問</label>
+        <textarea id="question" placeholder="例：qty に値を入れるとはどういうこと？" required></textarea>
+        <button type="submit" class="secondary">ChatGPT への質問を作る</button>
+      </form>
+      <div id="reply" class="preserve"></div>
+    </section>
+    <section id="transfer" aria-labelledby="transferTitle" hidden>
+      <h2 id="transferTitle" tabindex="-1">ChatGPT 連携</h2>
+      <p id="transferTarget" class="muted"></p>
+      <label for="prompt">1. 指示をコピーして ChatGPT に貼り付け</label>
+      <textarea id="prompt" readonly></textarea>
+      <div class="actions">
+        <button id="copy" class="secondary">指示をコピー</button>
+        <a class="button secondary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT を開く</a>
+      </div>
+      <form id="importForm">
+        <label for="response">2. ChatGPT が返した JSON を貼り付け</label>
+        <textarea id="response" spellcheck="false" required></textarea>
+        <button type="submit">取り込む</button>
+        <button id="cancelImport" class="secondary" type="button">閉じる</button>
+        <p id="status" role="status"></p>
+      </form>
+    </section>
+  </main>
+<script id="starterData" type="application/json">
+{
+  "id": "python-starter",
+  "title": "Python 入門：買い物レシートを作ろう",
+  "topic": "Python",
+  "goal": "買い物レシートを作る",
+  "level": "完全初心者",
+  "steps": [
+    {
+      "title": "変数と計算",
+      "objective": "値を変数に入れ、合計を表示する",
+      "done": false,
+      "lesson": {
+        "explanation": "変数は値に付ける名前です。qty = 3 は qty という名前に数値の 3 を代入します。qty は quantity（数量）の略で、別の名前でも構いません。print(...) は括弧の中の値を表示し、* は掛け算です。",
+        "example": "price = 120\nqty = 3\nprint(price * qty)  # 360",
+        "practice": "qty を 5 に変えると何が表示されるか、計算してからコードを書き換えて確かめましょう。",
+        "project": "1 個 150 円の商品を 4 個買い、送料 200 円を足した合計を出してください。単価、数量、送料にそれぞれ変数を使いましょう。",
+        "check": "変数名と値の違いを説明でき、数量を 1 に変えても式を書き換えずに計算できます。",
+        "solution": "price = 150\nqty = 4\nshipping = 200\nprint(price * qty + shipping)  # 800"
+      }
+    },
+    {
+      "title": "文字列と数値",
+      "objective": "文字列と数値を区別して表示する",
+      "done": false,
+      "lesson": {
+        "explanation": "引用符で囲むと文字列になります。3 は数値、'3' は文字列です。f で始まる文字列では、中括弧に変数や式を書くと、その値が表示に入ります。",
+        "example": "name = 'りんご'\nqty = 3\nprint(f'{name}を{qty}個買いました')",
+        "practice": "qty を 4 に変えた場合と、引用符なしの数値同士を + で足した場合を確かめましょう。",
+        "project": "商品名、数量、単価を変数にし、『りんご 3 個で 360 円』の形で表示してください。",
+        "check": "数量を変えると、表示される個数と合計の両方が変わります。",
+        "solution": "name = 'りんご'\nqty = 3\nprice = 120\nprint(f'{name} {qty} 個で {qty * price} 円')"
+      }
+    },
+    {
+      "title": "入力と型変換",
+      "objective": "入力された文字を整数にして計算する",
+      "done": false,
+      "lesson": {
+        "explanation": "input() は入力を文字列として受け取ります。int() に整数として読める文字列を渡すと整数に変換できます。たとえば int('3') は数値の 3 です。",
+        "example": "qty = int(input('個数: '))\nprint(qty * 120)",
+        "practice": "3 と 5 を別々に入力し、結果が 360 と 600 になるか確かめましょう。",
+        "project": "単価と個数を入力で受け取り、合計を表示する計算機を作ってください。今回は整数が入力される前提です。",
+        "check": "単価 150、個数 4 で 600 円と表示されます。",
+        "solution": "price = int(input('単価: '))\nqty = int(input('個数: '))\nprint(f'{price * qty} 円')"
+      }
+    },
+    {
+      "title": "条件分岐",
+      "objective": "金額によって送料を変える",
+      "done": false,
+      "lesson": {
+        "explanation": "if は条件が成り立つときに、else はそれ以外のときに使います。条件のあとにはコロンを書き、実行する行は通常スペース 4 個分だけ字下げします。>= は「以上」です。",
+        "example": "subtotal = 1000\nif subtotal >= 1000:\n    print('送料無料')\nelse:\n    print('送料あり')",
+        "practice": "subtotal を 999、1000、1001 に変えて、どの値から送料無料か確かめましょう。",
+        "project": "小計が 1000 円以上なら送料 0 円、それ以外は 200 円として、支払金額を表示してください。",
+        "check": "小計 999 円の支払いは 1199 円、1000 円の支払いは 1000 円になります。",
+        "solution": "subtotal = 999\nif subtotal >= 1000:\n    shipping = 0\nelse:\n    shipping = 200\nprint(subtotal + shipping)"
+      }
+    },
+    {
+      "title": "リストと繰り返し",
+      "objective": "複数の商品代を集計する",
+      "done": false,
+      "lesson": {
+        "explanation": "リストは複数の値を順番に入れる入れ物です。for は値を一つずつ取り出します。total += price は total = total + price と同じです。",
+        "example": "prices = [120, 200, 150]\ntotal = 0\nfor price in prices:\n    total += price\nprint(total)  # 470",
+        "practice": "リストの末尾に 80 を追加して結果を予想しましょう。空のリスト [] でも確かめてください。",
+        "project": "商品の値段をリストにして、100 円以上の商品だけを合計してください。",
+        "check": "[80, 100, 150] は 250 円になります。空のリストは 0 円になります。",
+        "solution": "prices = [80, 100, 150]\ntotal = 0\nfor price in prices:\n    if price >= 100:\n        total += price\nprint(total)"
+      }
+    },
+    {
+      "title": "関数",
+      "objective": "送料込みの請求額を再利用できる関数にする",
+      "done": false,
+      "lesson": {
+        "explanation": "def は関数に名前を付けます。括弧の中に書く引数から値を受け取り、return で結果を返します。返した値は別の計算や表示に使えます。",
+        "example": "def double(amount):\n    return amount * 2\n\nprint(double(150))  # 300",
+        "practice": "引数に 0 と 7 を渡したときの結果を予想しましょう。",
+        "project": "小計を受け取り、1000 円未満なら 200 円の送料を足す関数 checkout_total を作りましょう。",
+        "check": "checkout_total(999) は 1199、checkout_total(1000) は 1000 を返します。",
+        "solution": "def checkout_total(subtotal):\n    if subtotal < 1000:\n        return subtotal + 200\n    return subtotal\n\nprint(checkout_total(999))"
+      }
+    },
+    {
+      "title": "辞書",
+      "objective": "品名・単価・個数をひとまとめにする",
+      "done": false,
+      "lesson": {
+        "explanation": "辞書はキーと値の組を持ちます。item['price'] は item から price というキーの値を取り出します。リストと組み合わせると複数の商品を管理できます。",
+        "example": "item = {'name': 'りんご', 'price': 120, 'qty': 3}\nprint(item['price'] * item['qty'])  # 360",
+        "practice": "qty を 2 に変えて、辞書から取り出した値を使った計算がいくらになるか確かめましょう。",
+        "project": "2 商品を辞書で表し、辞書のリストを for で回して商品ごとの金額を表示してください。",
+        "check": "りんご 120 円を 3 個とバナナ 80 円を 2 個なら、360 円と 160 円の行が表示されます。",
+        "solution": "items = [\n    {'name': 'りんご', 'price': 120, 'qty': 3},\n    {'name': 'バナナ', 'price': 80, 'qty': 2},\n]\nfor item in items:\n    print(item['name'], item['price'] * item['qty'])"
+      }
+    },
+    {
+      "title": "入力エラーに対処する",
+      "objective": "不正な入力を説明して処理する",
+      "done": false,
+      "lesson": {
+        "explanation": "文字を int() で整数に変換できないと ValueError が起きます。try に変換を書き、except ValueError でその失敗に対応します。変換できても負の数量は別に確認が必要です。",
+        "example": "try:\n    qty = int(input('個数: '))\nexcept ValueError:\n    print('整数を入力してください')\nelse:\n    print(qty * 120)",
+        "practice": "abc、3、-1 を別々に試しましょう。-1 は整数として変換できることを確認してください。",
+        "project": "入力が整数でない場合と、負の整数の場合にそれぞれ案内を表示し、0 以上なら合計を表示してください。",
+        "check": "abc では整数の案内、-1 では範囲の案内、3 では 360 が出ます。",
+        "solution": "try:\n    qty = int(input('個数: '))\nexcept ValueError:\n    print('整数を入力してください')\nelse:\n    if qty < 0:\n        print('0 以上を入力してください')\n    else:\n        print(qty * 120)"
+      }
+    },
+    {
+      "title": "境界値をテストする",
+      "objective": "予想とプログラムの結果を比較する",
+      "done": false,
+      "lesson": {
+        "explanation": "テストでは、決めておいた答えと実際の結果を比べます。assert の後ろが成り立たないとエラーになります。条件が切り替わる値と、その前後を選ぶとミスを見つけやすくなります。",
+        "example": "def shipping(subtotal):\n    if subtotal >= 1000:\n        return 0\n    return 200\n\nassert shipping(999) == 200\nassert shipping(1000) == 0",
+        "practice": ">= を > に変え、1000 円のテストがどう変わるか確認しましょう。",
+        "project": "第 6 ステップの関数 checkout_total に対して、小計 0、999、1000、1001 の請求額をテストしてください。",
+        "check": "4 つのテストが通り、境界値 1000 を含めた理由を説明できます。",
+        "solution": "assert checkout_total(0) == 200\nassert checkout_total(999) == 1199\nassert checkout_total(1000) == 1000\nassert checkout_total(1001) == 1001"
+      }
+    },
+    {
+      "title": "最終制作・レシート",
+      "objective": "商品明細、小計、送料、合計を表示する",
+      "done": false,
+      "lesson": {
+        "explanation": "商品一覧の処理と送料の計算を分けて考えます。まず各商品の金額を出し、小計に足します。すべて足し終えてから送料を決め、最後に合計を表示します。",
+        "example": "def shipping(subtotal):\n    if subtotal >= 1000:\n        return 0\n    return 200",
+        "practice": "小計が 1000 円になる商品例を紙や回答欄で作り、送料と合計の期待値を書いてください。",
+        "project": "商品を 2 種類以上登録し、品名と金額、小計、送料、合計が並ぶレシートを作ってください。小計が 1000 円未満の場合と、1000 円以上の場合を試しましょう。",
+        "check": "りんご 120 円を 3 個、バナナ 80 円を 2 個なら、小計 520 円、送料 200 円、合計 720 円です。",
+        "solution": "def shipping(subtotal):\n    if subtotal >= 1000:\n        return 0\n    return 200\n\nitems = [{'name': 'りんご', 'price': 120, 'qty': 3},\n         {'name': 'バナナ', 'price': 80, 'qty': 2}]\nsubtotal = 0\nfor item in items:\n    amount = item['price'] * item['qty']\n    subtotal += amount\n    print(item['name'], amount, '円')\nfee = shipping(subtotal)\nprint('小計', subtotal, '円')\nprint('送料', fee, '円')\nprint('合計', subtotal + fee, '円')"
+      }
+    }
+  ]
+}
+</script>
+<script>
+  const $ = id => document.getElementById(id)
+  const storageKey = 'lq-v1'
+  const starter = JSON.parse($('starterData').textContent)
+  const lessonFields = {
+    explanation: '解説', example: '具体例', practice: '練習',
+    project: '実践課題', check: '到達基準'
+  }
+  const transferLabels = {
+    course: 'コース作成', lesson: '教材作成', grade: '課題の添削', ask: '質問への回答'
+  }
+  let courses = []
+  let courseIndex = -1
+  let stepIndex = -1
+  let pending = null
+
+  const isText = value => typeof value === 'string' && value.trim().length > 0
+  const hasStep = step => isText(step?.title) && isText(step?.objective)
+  const hasCourse = course => isText(course?.title) && Array.isArray(course.steps) &&
+    course.steps.length > 0 && course.steps.every(hasStep)
+  const currentCourse = () => courses[courseIndex]
+  const currentStep = () => currentCourse()?.steps[stepIndex]
+
+  function storageNotice(message) {
+    $('storageStatus').textContent = message
+    $('storageStatus').hidden = !message
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+    if (!Array.isArray(saved)) throw Error('保存データの形式が不正です')
+    courses = saved.filter(hasCourse)
+    if (courses.length !== saved.length) storageNotice('一部のコースを読み込めませんでした。')
+  } catch {
+    storageNotice('保存済みのコースを読み込めませんでした。')
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(courses))
+      storageNotice('')
+    } catch {
+      storageNotice('ブラウザに保存できませんでした。このタブを閉じると変更が失われることがあります。')
+    }
+  }
+
+  function openCourse(index, step = -1) {
+    courseIndex = index
+    stepIndex = step
+    render()
+    $(step < 0 ? 'courseTitle' : 'lessonTitle').focus()
+  }
+
+  function openStep(index) {
+    openCourse(courseIndex, index)
+  }
+
+  function render() {
+    const course = currentCourse()
+    const step = currentStep()
+    const list = $('courseList')
+    list.replaceChildren()
+    if (!courses.length) list.textContent = '保存されたコースはまだありません。'
+    courses.forEach((entry, index) => {
+      const button = document.createElement('button')
+      button.className = 'secondary'
+      button.textContent = entry.title
+      button.onclick = () => openCourse(index)
+      list.append(button)
+    })
+
+    $('road').hidden = !course
+    $('lesson').hidden = !step
+    if (!course) return
+    const completed = course.steps.filter(entry => entry.done).length
+    $('courseTitle').textContent = course.title
+    $('progress').value = completed / course.steps.length
+    $('count').textContent = `${completed} / ${course.steps.length} 完了`
+    $('steps').replaceChildren()
+    course.steps.forEach((entry, index) => {
+      const item = document.createElement('li')
+      const button = document.createElement('button')
+      button.className = 'secondary'
+      button.textContent = `${entry.title}${entry.done ? '（完了）' : ''} · ${entry.objective}`
+      button.disabled = index > 0 && !entry.done && !course.steps[index - 1].done
+      if (index === stepIndex) button.setAttribute('aria-current', 'step')
+      button.onclick = () => openStep(index)
+      item.append(button)
+      $('steps').append(item)
+    })
+    if (!step) return
+    renderLesson(step)
+  }
+
+  function renderLesson(step) {
+    $('lessonTitle').textContent = step.title
+    $('objective').textContent = step.objective
+    $('starterHelp').hidden = currentCourse().id !== starter.id
+    $('answer').value = step.answer ?? ''
+    $('question').value = step.question ?? ''
+    $('feedback').textContent = step.feedback ? '添削結果\n' + step.feedback : ''
+    $('reply').textContent = step.reply ? 'ChatGPT の回答\n' + step.reply : ''
+    $('lessonStatus').textContent = step.done ? 'このステップは完了済みです。' : ''
+    $('complete').disabled = !step.lesson || Boolean(step.done)
+    $('next').hidden = !step.done || stepIndex + 1 >= currentCourse().steps.length
+    $('grade').disabled = !step.lesson || !isText(step.answer)
+    const material = $('material')
+    material.replaceChildren()
+    if (!step.lesson) {
+      material.textContent = 'ChatGPT でこのステップの解説と実践課題を作れます。'
+      return
+    }
+    for (const [key, label] of Object.entries(lessonFields)) {
+      const heading = document.createElement('h3')
+      const content = document.createElement('pre')
+      heading.textContent = label
+      content.textContent = step.lesson[key]
+      material.append(heading, content)
+    }
+    if (isText(step.lesson.solution)) {
+      const details = document.createElement('details')
+      const summary = document.createElement('summary')
+      const solution = document.createElement('pre')
+      summary.textContent = '実践課題の解答例を見る'
+      solution.textContent = step.lesson.solution
+      details.append(summary, solution)
+      material.append(details)
+    }
+  }
+
+  function showTransfer(mode, prompt, target) {
+    pending = { mode, target }
+    $('transferTitle').textContent = transferLabels[mode] + ' · ChatGPT 連携'
+    $('transferTarget').textContent = target.step
+      ? target.course.title + ' / ' + target.step.title
+      : target.topic + (target.goal ? ' / ' + target.goal : '')
+    $('prompt').value = prompt
+    $('response').value = ''
+    setTransferStatus('')
+    $('transfer').hidden = false
+    $('transferTitle').focus()
+  }
+
+  function setTransferStatus(message, error = false) {
+    $('status').textContent = message
+    $('status').classList.toggle('error', error)
+  }
+
+  function lessonContext() {
+    const course = currentCourse()
+    const step = currentStep()
+    return {
+      コース: course.title,
+      テーマ: course.topic ?? course.title,
+      到達目標: course.goal ?? '',
+      現在のレベル: course.level ?? '',
+      ステップ: step.title,
+      ステップの目標: step.objective,
+      既習: course.steps.slice(0, stepIndex).filter(entry => entry.done).map(entry => entry.title)
+    }
+  }
+
+  function buildLessonRequest(mode, instructions, extra = {}) {
+    const input = JSON.stringify({ ...lessonContext(), ...extra }, null, 2)
+    showTransfer(mode, instructions + '\n\n学習情報:\n' + input, {
+      course: currentCourse(), step: currentStep()
+    })
+  }
+
+  $('starter').onclick = () => {
+    let index = courses.findIndex(course => course.id === starter.id)
+    if (index < 0) {
+      index = courses.push(structuredClone(starter)) - 1
+      save()
+    }
+    const next = courses[index].steps.findIndex(step => !step.done)
+    openCourse(index, Math.max(0, next))
+  }
+
+  $('courseForm').onsubmit = event => {
+    event.preventDefault()
+    const target = { topic: $('topic').value.trim(), goal: $('goal').value.trim(), level: $('level').value }
+    $('courseStatus').textContent = ''
+    if (!target.topic) {
+      $('courseStatus').textContent = '学習テーマを入力してください。'
+      $('topic').focus()
+      return
+    }
+    showTransfer('course', [
+      '次の学習情報に合わせて、目標までのコースを日本語で設計してください。',
+      '初心者向けなら用語と最小例から始め、練習、復習、応用、最終制作へ段階的に進めてください。',
+      '必要なステップをおおむね30〜100に分け、広さや習熟度に合わせて増減してください。',
+      'プログラミングの場合は対象言語の基礎、デバッグ、テスト、設計、段階的な制作課題を、目標に合う順で組み込んでください。',
+      '説明文を添えず、有効なJSONだけを返してください。',
+      '形式: {"title":"コース名","steps":[{"title":"ステップ名","objective":"具体的な到達目標"}]}',
+      '学習情報: ' + JSON.stringify(target)
+    ].join('\n'), target)
+  }
+
+  $('loadLesson').onclick = () => buildLessonRequest('lesson', [
+    '学習情報に合わせた日本語の教材を作ってください。用語を具体例で解説してから、段階的な練習と実践課題を出してください。',
+    '教材だけで内容を追えるようにし、実践に環境が必要なら準備、実行方法、期待する出力を明示してください。',
+    'プログラミングでは対象言語の実行可能なコード例を示し、何を確認すればよいか説明してください。',
+    'JSONのみ: {"explanation":"解説","example":"具体例","practice":"練習","project":"実践課題","check":"到達基準","solution":"実践課題の解答例"}'
+  ].join('\n'))
+
+  $('answer').oninput = () => {
+    currentStep().answer = $('answer').value
+    $('grade').disabled = !currentStep().lesson || !isText(currentStep().answer)
+    save()
+  }
+
+  $('question').oninput = () => {
+    currentStep().question = $('question').value
+    save()
+  }
+
+  $('grade').onclick = () => buildLessonRequest('grade',
+    '教材と回答を照合し、正しい点、直す箇所、その理由、追加練習を日本語で示してください。JSONのみ: {"feedback":"添削結果"}',
+    { 教材: currentStep().lesson, 回答: currentStep().answer })
+
+  $('questionForm').onsubmit = event => {
+    event.preventDefault()
+    const question = $('question').value.trim()
+    $('question').setCustomValidity(question ? '' : '質問を入力してください。')
+    if (!$('question').reportValidity()) return
+    buildLessonRequest('ask',
+      '学習者の質問に日本語で答えてください。用語をかみくだき、具体例と段階的なヒントを示してください。JSONのみ: {"reply":"回答"}',
+      { 教材: currentStep().lesson ?? null, 質問: question })
+  }
+  $('question').addEventListener('input', () => $('question').setCustomValidity(''))
+
+  $('copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('prompt').value)
+      setTransferStatus('指示をコピーしました。')
+    } catch {
+      $('prompt').focus()
+      $('prompt').select()
+      setTransferStatus('選択した指示をコピーしてください。')
+    }
+  }
+
+  $('cancelImport').onclick = () => {
+    pending = null
+    $('transfer').hidden = true
+    const focusTarget = currentStep() ? 'lessonTitle' : 'startTitle'
+    $(focusTarget).focus()
+  }
+
+  function parseReply(raw) {
+    const source = raw.trim()
+    const fenced = source.match(/```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```/gi)
+    const block = fenced?.length === 1 ? fenced[0] : source
+    const candidate = block.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+    try {
+      return JSON.parse(candidate)
+    } catch {
+      throw Error('JSON を読み取れません。ChatGPT の回答にある JSON 全体を貼り付けてください。')
+    }
+  }
+
+  $('importForm').onsubmit = event => {
+    event.preventDefault()
+    if (!pending) return
+    const { mode, target } = pending
+    try {
+      const value = parseReply($('response').value)
+      if (mode === 'course') {
+        if (!hasCourse(value) || value.steps.length > 500) {
+          throw Error('コース名と、各ステップの名前・到達目標が必要です。')
+        }
+        const steps = value.steps.map(({ title, objective }) => ({ title, objective, done: false }))
+        courseIndex = courses.push({ ...target, title: value.title, steps }) - 1
+        stepIndex = -1
+      } else if (mode === 'lesson') {
+        const entries = Object.keys(lessonFields).map(key => [key, value?.[key]])
+        if (!entries.every(([, field]) => isText(field))) throw Error('教材の項目が不足しています。')
+        if (isText(value.solution)) entries.push(['solution', value.solution])
+        target.step.lesson = Object.fromEntries(entries)
+      } else {
+        const key = mode === 'grade' ? 'feedback' : 'reply'
+        if (!isText(value?.[key])) throw Error('回答の項目が不足しています。')
+        target.step[key] = value[key]
+      }
+    } catch (error) {
+      setTransferStatus(error.message, true)
+      return
+    }
+
+    save()
+    if (mode === 'course') {
+      openCourse(courseIndex)
+    } else {
+      openCourse(courses.indexOf(target.course), target.course.steps.indexOf(target.step))
+      $('lessonStatus').textContent = transferLabels[mode] + 'の結果を取り込みました。'
+    }
+    $('response').value = ''
+    setTransferStatus('取り込みました。')
+    pending = null
+    $('transfer').hidden = true
+  }
+
+  $('complete').onclick = () => {
+    const step = currentStep()
+    if (!step?.lesson || step.done) return
+    step.done = true
+    save()
+    render()
+    if ($('next').hidden) $('lessonTitle').focus()
+    else $('next').focus()
+  }
+
+  $('next').onclick = () => openStep(stepIndex + 1)
+  render()
+</script>
+</body>
+</html>
